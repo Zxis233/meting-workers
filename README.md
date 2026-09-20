@@ -174,11 +174,13 @@ curl -H "Authorization: Bearer your-auth-secret" \
 也可以手动写入一个新的 `MUSIC_U` 到 KV：
 
 ```bash
-curl -H "Authorization: Bearer your-auth-secret" \
-  "https://your-worker.example/api/putcookie?MUSIC_U=your-url-encoded-music-u"
+curl -X POST "https://your-worker.example/api/putcookie" \
+  -H "Authorization: Bearer your-auth-secret" \
+  -H "Content-Type: application/json" \
+  --data '{"MUSIC_U":"your-music-u"}'
 ```
 
-`/api/putcookie` 支持 `GET` / `POST`，会复用 `AUTH_SECRET` 做 Bearer 校验。它会把 KV 中的网易云 Cookie 写成 `MUSIC_U=...`，并同步更新刷新元信息；响应只返回脱敏摘要，不返回完整 Cookie。`MUSIC_U` 参数如果包含特殊字符，需要先做 URL 编码。
+`/api/putcookie` 仅支持 `POST` 写入（另支持 `OPTIONS` 预检），会复用 `AUTH_SECRET` 做 Bearer 校验。请求必须使用 `Content-Type: application/json`，正文为 `{"MUSIC_U":"新的 Cookie 值"}`，兼容小写字段 `music_u`。请传入 MUSIC_U 的值本身，不包含 `MUSIC_U=` 前缀，无需 URL 编码。接口不再从 URL 查询参数读取 Cookie，GET 请求返回 405。它会把 KV 中的网易云 Cookie 写成 `MUSIC_U=...`，并同步更新刷新元信息；响应只返回脱敏摘要，不返回完整 Cookie。无效 JSON、缺失或不合法的 MUSIC_U 返回 400，不支持的 Content-Type 返回 415。
 
 如果同时配置了 `TELEGRAM_BOT_ID` 和 `TELEGRAM_CHAT_ID`，Cookie 定时检查和刷新会向对应 Chat 推送结果。默认 `TELEGRAM_PUSH_SUCCESS_ENABLED=false`，只推送失败消息；设置为 `true` 后，成功时也会推送简略信息，例如时间、核心 HTTP 状态和触发方式。失败时保留详细排查信息，例如检查接口、Location、真实音频响应或网易云上游状态。推送内容不会包含完整 Cookie、Bot Token 或未脱敏的 `auth` 参数。
 

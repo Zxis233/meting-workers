@@ -376,7 +376,7 @@ async function handleManualNeteaseCookiePut(request, env) {
         return new Response(null, {
             status: 204,
             headers: createCorsHeaders({
-                'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+                'Access-Control-Allow-Methods': 'POST, OPTIONS',
                 'Access-Control-Allow-Headers': 'Authorization, Content-Type',
                 'Access-Control-Max-Age': '86400',
                 'Cache-Control': 'public, max-age=86400',
@@ -384,17 +384,17 @@ async function handleManualNeteaseCookiePut(request, env) {
         });
     }
 
-    if (!['GET', 'POST'].includes(request.method)) {
+    if (request.method !== 'POST') {
         return jsonResponse(
             {
                 ok: false,
                 statusCode: 405,
                 timestamp: now,
-                error: '仅支持 GET 或 POST 写入 Cookie',
+                error: '仅支持 POST 写入 Cookie',
             },
             405,
             {
-                Allow: 'GET, POST',
+                Allow: 'POST, OPTIONS',
                 'Cache-Control': 'no-store',
             }
         );
@@ -433,8 +433,43 @@ async function handleManualNeteaseCookiePut(request, env) {
         );
     }
 
-    const url = new URL(request.url);
-    const musicU = normalizeNeteaseMusicUInput(url.searchParams.get('MUSIC_U') || url.searchParams.get('music_u') || '');
+    const contentType = (request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    if (contentType !== 'application/json') {
+        return jsonResponse(
+            { ok: false, statusCode: 415, timestamp: now, error: 'Content-Type 必须为 application/json' },
+            415,
+            { 'Cache-Control': 'no-store' }
+        );
+    }
+
+    let body;
+    try {
+        body = await request.json();
+    } catch {
+        return jsonResponse(
+            { ok: false, statusCode: 400, timestamp: now, error: '请求正文必须为有效 JSON' },
+            400,
+            { 'Cache-Control': 'no-store' }
+        );
+    }
+
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return jsonResponse(
+            { ok: false, statusCode: 400, timestamp: now, error: '请求正文必须为 JSON 对象' },
+            400,
+            { 'Cache-Control': 'no-store' }
+        );
+    }
+
+    const rawMusicU = body.MUSIC_U ?? body.music_u;
+    if (rawMusicU !== undefined && typeof rawMusicU !== 'string') {
+        return jsonResponse(
+            { ok: false, statusCode: 400, timestamp: now, error: 'MUSIC_U 必须为字符串' },
+            400,
+            { 'Cache-Control': 'no-store' }
+        );
+    }
+    const musicU = (rawMusicU || '').trim();
     if (!musicU) {
         return jsonResponse(
             {
@@ -471,7 +506,7 @@ async function handleManualNeteaseCookiePut(request, env) {
     const metadata = {
         updatedAt: now,
         manual: true,
-        path: url.pathname,
+        path: new URL(request.url).pathname,
         source: 'manual_put_cookie',
         storedCookieNames: ['MUSIC_U'],
     };
@@ -774,19 +809,6 @@ function getNeteaseCookieMetaKvKey(env) {
 
 function hasNeteaseLoginCookie(cookie) {
     return Boolean(extractCookieValue(cookie, 'MUSIC_U'));
-}
-
-function normalizeNeteaseMusicUInput(value) {
-    const text = String(value || '').trim();
-    if (!text) {
-        return '';
-    }
-
-    if (text.includes('=') || text.includes(';')) {
-        return extractCookieValue(text, 'MUSIC_U').trim();
-    }
-
-    return text;
 }
 
 function isValidNeteaseMusicUValue(value) {
