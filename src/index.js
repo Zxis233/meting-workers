@@ -200,6 +200,7 @@ async function handleManualNeteaseRelogin(request, env) {
         return new Response(null, {
             status: 204,
             headers: createCorsHeaders({
+                'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
                 'Access-Control-Allow-Headers': 'Authorization, Content-Type',
                 'Access-Control-Max-Age': '86400',
                 'Cache-Control': 'public, max-age=86400',
