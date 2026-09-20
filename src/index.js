@@ -153,6 +153,10 @@ async function handleRequest(request, env, ctx) {
         });
     }
 
+    if (config.server === 'netease' && ['song', 'url', 'lrc'].includes(config.type)) {
+        parseNeteaseSongId(config.id);
+    }
+
     const cacheKey = buildCacheKey(request, config, env);
     if (config.cacheMaxAge > 0) {
         const cached = await caches.default.match(cacheKey);
@@ -1494,11 +1498,20 @@ async function buildApiEndpointUrl(request, config, type, id, env) {
     return url.toString();
 }
 
-async function fetchNeteaseSong(id, env) {
-    const numericId = Number.parseInt(id, 10);
-    if (!Number.isFinite(numericId)) {
+function parseNeteaseSongId(id) {
+    const text = String(id);
+    if (!/^\d+$/.test(text)) {
         throw new ApiError(400, '网易云歌曲 ID 必须是数字');
     }
+    const numericId = Number(text);
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) {
+        throw new ApiError(400, '网易云歌曲 ID 必须是安全范围内的正整数');
+    }
+    return numericId;
+}
+
+async function fetchNeteaseSong(id, env) {
+    const numericId = parseNeteaseSongId(id);
 
     const data = await callNeteaseEapi(
         NETEASE_SONG_DETAIL_API,
@@ -1667,10 +1680,7 @@ function normalizeNeteaseTrackId(value) {
 }
 
 async function fetchNeteaseUrl(id, br, env) {
-    const numericId = Number.parseInt(id, 10);
-    if (!Number.isFinite(numericId)) {
-        throw new ApiError(400, '网易云歌曲 ID 必须是数字');
-    }
+    const numericId = parseNeteaseSongId(id);
 
     const levels = getNeteaseQualityLevels(br);
     let lastItem = null;
@@ -1711,10 +1721,7 @@ async function fetchNeteaseUrl(id, br, env) {
 }
 
 async function fetchNeteaseLyric(id, env) {
-    const numericId = Number.parseInt(id, 10);
-    if (!Number.isFinite(numericId)) {
-        throw new ApiError(400, '网易云歌曲 ID 必须是数字');
-    }
+    const numericId = parseNeteaseSongId(id);
 
     const data = await callNeteaseEapi(
         '/api/song/lyric',

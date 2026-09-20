@@ -97,6 +97,67 @@ function decodeNeteaseEapiRequest(body, pathname) {
     return JSON.parse(payloadAndDigest.slice(0, separatorIndex));
 }
 
+test('网易云歌曲 ID 严格校验，非法输入不会读取缓存或请求上游', async () => {
+    const originalCaches = globalThis.caches;
+    let cacheReads = 0;
+    let upstreamCalls = 0;
+    globalThis.caches = { default: { async match() {
+        cacheReads += 1;
+        return jsonUpstreamResponse({ stale: true });
+    } } };
+    try {
+        await withMockFetch(async () => {
+            upstreamCalls += 1;
+            throw new Error('非法 ID 不应请求上游');
+        }, async () => {
+            for (const type of ['song', 'url', 'lrc']) {
+                for (const id of ['123abc', 'abc', '123_4', '1e3', '1.5', '-1', '0', '9007199254740992', '9007199254740993', '9'.repeat(400)]) {
+                    const response = await requestWorker(
+                        `https://worker.example/?server=netease&type=${type}&id=${id}`,
+                        { CACHE_MAX_AGE: '300' }
+                    );
+                    assert.equal(response.status, 400, `${type}: ${id}`);
+                    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+                }
+            }
+        });
+        assert.equal(cacheReads, 0);
+        assert.equal(upstreamCalls, 0);
+    } finally {
+        if (originalCaches === undefined) delete globalThis.caches;
+        else globalThis.caches = originalCaches;
+    }
+});
+
+test('网易云有效歌曲 ID 在单曲、音频和歌词上游请求中保持精度', async () => {
+    for (const id of ['123', '000123', String(Number.MAX_SAFE_INTEGER)]) {
+        const expected = Number(id);
+        let calls = 0;
+        await withMockFetch(async (input, init) => {
+            calls += 1;
+            const path = new URL(String(input)).pathname.replace('/eapi/', '/api/');
+            const body = decodeNeteaseEapiRequest(init.body, path);
+            if (path === '/api/v3/song/detail') {
+                assert.equal(JSON.parse(body.c)[0].id, expected);
+                return jsonUpstreamResponse({ songs: [{ ...createRawSong(123), id: expected }] });
+            }
+            if (path === '/api/song/enhance/player/url/v1') {
+                assert.deepEqual(JSON.parse(body.ids), [String(expected)]);
+                return jsonUpstreamResponse({ data: [{ url: 'https://audio.example/song.mp3' }] });
+            }
+            assert.equal(path, '/api/song/lyric');
+            assert.equal(body.id, expected);
+            return jsonUpstreamResponse({ lrc: { lyric: '[00:00.00]Original' } });
+        }, async () => {
+            for (const type of ['song', 'url', 'lrc']) {
+                const response = await requestWorker(`https://worker.example/?type=${type}&id=${id}`);
+                assert.equal(response.status, type === 'url' ? 302 : 200);
+            }
+        });
+        assert.equal(calls, 3);
+    }
+});
+
 test('网易云 playlist 优先采用完整 tracks 的手动顺序', async () => {
     let upstreamCalls = 0;
 
