@@ -42,7 +42,7 @@ async function requestWorker(url, env = {}) {
     return worker.fetch(
         new Request(url),
         { ...BASE_ENV, ...env },
-        { waitUntil() {} }
+        { waitUntil() { } }
     );
 }
 
@@ -222,6 +222,59 @@ test('playlist 在鉴权开启时为所有二级链接生成正确签名', async
                 endpoint.searchParams.get('auth'),
                 await hmacSha256(`netease${type}${id}`, authSecret)
             );
+        }
+    });
+});
+
+test('单曲、歌单和专辑二级链接保留封面尺寸与歌词模式，签名链接可直接使用', async () => {
+    const env = { AUTH_ENABLED: 'true', AUTH_SECRET: 'link-options-test-secret' };
+    await withMockFetch(async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path === '/eapi/v3/song/detail') {
+            return jsonUpstreamResponse({ songs: [createRawSong(123)] });
+        }
+        if (path === '/eapi/v6/playlist/detail') {
+            return jsonUpstreamResponse({
+                playlist: {
+                    trackIds: [{ id: 123 }], tracks: [createRawSong(123)],
+                }
+            });
+        }
+        if (path === '/eapi/album/v3/detail') {
+            return jsonUpstreamResponse({ album: { id: 42 }, songs: [createRawSong(123)] });
+        }
+        if (path === '/eapi/song/lyric') {
+            return jsonUpstreamResponse({
+                lrc: { lyric: '[00:00.00]Original' },
+                tlyric: { lyric: '[00:00.00]翻译' },
+            });
+        }
+        throw new Error(`Unexpected upstream URL: ${input}`);
+    }, async () => {
+        for (const type of ['song', 'playlist', 'album']) {
+            for (const options of [
+                { query: '&picsize=500&lrctype=2', size: '500', mode: '2', lyric: '[00:00.00]翻译' },
+                { query: '&picsize=0&lrctype=0', size: '0', mode: '0', lyric: '[00:00.00]Original' },
+                { query: '', size: '300', mode: '0', lyric: '[00:00.00]Original' },
+            ]) {
+                const response = await requestWorker(
+                    `https://worker.example/song?server=netease&type=${type}&id=42${options.query}`, env
+                );
+                assert.equal(response.status, 200);
+                const [song] = await response.json();
+                assert.equal(new URL(song.pic).searchParams.get('picsize'), options.size);
+                assert.equal(new URL(song.lrc).searchParams.get('lrctype'), options.mode);
+
+                const pictureResponse = await requestWorker(song.pic, env);
+                assert.equal(pictureResponse.status, 302);
+                const picture = new URL(pictureResponse.headers.get('Location'));
+                assert.equal(picture.searchParams.get('param'),
+                    options.size === '0' ? null : `${options.size}y${options.size}`);
+
+                const lyricResponse = await requestWorker(song.lrc, env);
+                assert.equal(lyricResponse.status, 200);
+                assert.equal(await lyricResponse.text(), options.lyric);
+            }
         }
     });
 });

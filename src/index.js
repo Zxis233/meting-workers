@@ -1479,6 +1479,10 @@ async function buildApiEndpointUrl(request, config, type, id, env) {
 
     if (type === 'url') {
         url.searchParams.set('br', String(config.br));
+    } else if (type === 'pic') {
+        url.searchParams.set('picsize', config.picsize || '0');
+    } else if (type === 'lrc') {
+        url.searchParams.set('lrctype', config.lrctype);
     }
 
     if (isAuthEnabled(env) && hasAuthSecretFromEnv(env)) {
